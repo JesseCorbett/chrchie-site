@@ -87,9 +87,9 @@ for (const person of randomizedKeys) {
     console.log(`Fetching Twitch ${accounts.twitch}`)
     try {
       await page.goto(`https://www.twitch.tv/${accounts.twitch}`)
-      const count = await page.getByText(/\d+K followers/).first()
-      const followers = await count.innerText()
-      updates.push({ key: `${person}-twitch`, value: followers.split(' ')[0] })
+      const count = page.getByText(/[\d.]+[KM] followers/i).first()
+      const followers = (await count.innerText()).trim().split(/\s+/)[0]
+      updates.push({ key: `${person}-twitch`, value: followers })
     } catch (e) {
       console.error(`Error fetching Twitch followers for ${person}:`, e)
     } finally {
@@ -100,9 +100,29 @@ for (const person of randomizedKeys) {
     console.log(`Fetching YouTube ${accounts.youtube}`)
     try {
       await page.goto(`https://www.youtube.com/${accounts.youtube}`)
-      const count = await page.getByText(/\d+K subscribers/).first()
-      const followers = await count.innerText()
-      updates.push({ key: `${person}-youtube`, value: followers.split(' ')[0] })
+      const count = page.locator('#page-header [aria-label*="subscribers"]').first()
+      let followers = null
+      try {
+        await count.waitFor({ timeout: 15000 })
+        const candidate = await count.evaluate((el) => {
+          const firstText = el.childNodes[0]?.textContent?.trim() ?? el.textContent?.trim() ?? ''
+          return firstText.split(/\s+/)[0] || null
+        })
+        if (candidate && /^[\d.,]+[KM]?$/i.test(candidate)) {
+          followers = candidate
+        }
+      } catch {
+        // Fall through to ytInitialData fallback
+      }
+      if (!followers) {
+        followers = await page.evaluate(() => {
+          const stats = window.ytInitialData?.microformat?.microformatDataRenderer
+            ?.channelProfileMicroformatDetails?.profilePage?.mainEntity?.interactionStatistic
+          return stats?.find(s => s.interactionType?.type === 'FollowAction')?.userInteractionCount ?? null
+        })
+      }
+      if (!followers) throw new Error('Could not find YouTube subscriber count')
+      updates.push({ key: `${person}-youtube`, value: followers })
     } catch (e) {
       console.error(`Error fetching YouTube followers for ${person}:`, e)
     } finally {
